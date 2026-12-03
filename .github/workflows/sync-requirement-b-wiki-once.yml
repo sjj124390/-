@@ -1,0 +1,63 @@
+name: Update requirement B Wiki acceptance links
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sync-requirement-b-wiki-once.yml
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Update the two acceptance entries
+        shell: bash
+        env:
+          WIKI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth="$(printf 'x-access-token:%s' "$WIKI_TOKEN" | base64 -w0)"
+          printf '::add-mask::%s\n' "$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          wiki="$RUNNER_TEMP/acceptance-wiki"
+          git clone --depth 1 "https://github.com/$GITHUB_REPOSITORY.wiki.git" "$wiki"
+          python3 - "$wiki" <<'PY'
+          from pathlib import Path
+          import sys
+
+          wiki = Path(sys.argv[1])
+          page = wiki / "第3次成果验收.md"
+          body = page.read_bytes().decode("utf-8-sig")
+          original = body
+          rows = body.splitlines()
+
+          def replace_row(markers, replacements):
+              matches = [
+                  i for i, row in enumerate(rows)
+                  if row.lstrip().startswith("|") and all(marker in row for marker in markers)
+              ]
+              if not matches and all(row in rows for row in replacements):
+                  return
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one Wiki row for {markers}, found {len(matches)}")
+              rows[matches[0]:matches[0] + 1] = replacements
+
+          replace_row(("Docker 应用镜像", "online-shopping/backend:"), ["| 部署 | 需求B Docker 前端镜像 | Docker镜像 | ghcr.io/sjj124390/online-shopping/frontend:requirement-b | — |","| 部署 | 需求B Docker 后端镜像 | Docker镜像 | ghcr.io/sjj124390/online-shopping/backend:requirement-b | — |"])
+          replace_row(("联调验收记录", "/actions/runs/47072428757"), ["| 运行 | 需求B Docker 构建与8组联调验收记录 | 在线文档 | https://github.com/sjj124390/-/blob/42d46748162e5c787530af95f5e37ae0bad5a0d3/%E9%9C%80%E6%B1%82B/%E6%B1%87%E6%8A%A5%E6%9D%90%E6%96%99/Docker-%E8%81%94%E8%B0%83%E9%AA%8C%E6%94%B6%E8%AE%B0%E5%BD%95.md | — |"])
+          newline = "\r\n" if "\r\n" in original else "\n"
+          updated = newline.join(rows) + (newline if original.endswith("\n") else "")
+          page.write_bytes(updated.encode("utf-8"))
+          PY
+          git -C "$wiki" diff --check
+          if git -C "$wiki" diff --quiet; then
+            echo "Wiki already contains the new acceptance links."
+            exit 0
+          fi
+          git -C "$wiki" add -- "第3次成果验收.md"
+          git -C "$wiki" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Complete challenge B Docker acceptance links"
+          git -C "$wiki" push origin "HEAD:$(git -C "$wiki" symbolic-ref HEAD)"
