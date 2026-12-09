@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>二手单品体验店 · 挑战需求 C</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="api.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell header">
+      <button class="wordmark" type="button" data-nav="catalog">
+        <span class="logo" aria-hidden="true">折</span>
+        <span>二手单品体验店<small>软件工程实践 · 第 10 组</small></span>
+      </button>
+      <div class="header-right">
+        <span class="mode"><i></i>课程模拟</span>
+        <div class="role" aria-label="操作身份">
+          <button type="button" data-role="buyer" data-testid="role-buyer">买家端</button>
+          <button type="button" data-role="seller" data-testid="role-seller">商家端</button>
+        </div>
+      </div>
+    </div>
+    <nav class="shell nav" id="navigation" aria-label="功能导航"></nav>
+  </header>
+  <main class="shell">
+    <div id="view" aria-live="off"><p class="panel">正在连接课程演示服务…</p></div>
+  </main>
+  <footer class="shell footer"><span>挑战需求 C</span><span>课程演示 · 模拟支付、退款和物流</span></footer>
+  <aside id="notice" role="status" aria-live="polite" hidden></aside>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>
