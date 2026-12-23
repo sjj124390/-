@@ -1,3 +1,5 @@
+> **联调环境提示**　本页下方是原存储过程实验的独立方案。前后端联调与 Docker 使用 [base.sql](base.sql) 和 [integration-c.sql](integration-c.sql)，操作顺序见[部署手册](../README.md)。请勿在整合库执行会重建表的 schema-c.sql。
+
 # 需求 C · 数据库设计说明
 
 **第 10 组 · 朱江（数据库与测试数据）**

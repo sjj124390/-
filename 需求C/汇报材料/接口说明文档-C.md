@@ -17,36 +17,21 @@
 | C.3 商品级售后 | 按商品明细提交标题、描述、多张图片；商家登记协商与结案结果；按明细实付校验累计退款上限 |
 | 兼容 | 迁移前 B 订单与兼容入口创建的 B 订单保持原流程，`paymentStatus` 为 `null` |
 
-**交付物**
+**整合版启动**
 
-| 文件 | 说明 |
-| --- | --- |
-| `src/main/java` | C 迭代后端源码（标准 Maven 结构） |
-| `database/c_test_schema.sql` | C 测试库增量脚本，供联调拉起环境；正式库结构由数据库负责人维护 |
-| `接口说明文档-C.md` | 本文档 |
-
-**启动方式**
-
-```powershell
-mvn -B -DskipTests package
-# 联调 C 测试库（默认 8080，可用环境变量覆盖）
-$env:DB_NAME="online_shop_c"; $env:SERVER_PORT="8081"
-java -jar target/online-shopping-backend-b-1.0.0.jar
-```
-
----
+进入 `需求C` 目录，执行 `docker compose pull` 和 `docker compose up -d --no-build --wait --wait-timeout 240`。默认访问 <http://127.0.0.1:8080>。构建与账号见[部署手册](../README.md)，后端源码在 [main/java](../main/java)，启动包为 `target/online-shopping-backend-c-1.0.0.jar`。
 
 ## 2. 数据约定
 
-正式库以 `需求B/database/` 为基线增量升级；下表是本后端代码实际读写的字段，联调时请确认列名一致。
+联调库 shop_req_c 以需求 B 的十张表为基础。下表列出 Java 整合版使用的字段。
 
 ### 2.1 订单与明细
 
 | 表 | 关键字段 |
 | --- | --- |
-| `customer_order` | `id`、`order_no`、`customer_id`、`status`、`payment_status`、`total_amount`、`trade_place`、`address_id`、`receiver_name`、`receiver_phone`、`delivery_address`、`paid_at`、`shipped_at`、`cancelled_by`、`cancel_reason`、`created_at` |
-| `customer_order_item` | `id`、`order_id`、`product_id`、`product_name`、`price`、`quantity`、`image_url`、`refunded_amount`；唯一键 `(order_id, product_id)` |
-| `order_status_log` | `order_id`、`from_status`、`to_status`、`operator_role`、`operator_id`、`remark`、`created_at` |
+| `customer_order` | `id`、`order_no`、`customer_id`、`status`、`payment_status`、`total_amount`、`trade_location`、`address_id`、`receiver_name`、`receiver_phone`、`delivery_address`、`paid_at`、`shipped_at`、`cancel_actor`、`cancel_reason`、`created_at` |
+| `customer_order_item` | `order_id`、`product_id`、`product_name`、`unit_price`、`quantity`、`image_url`、`refunded_amount`；唯一键 `(order_id, product_id)` |
+| `order_status_log` | `order_id`、`from_status`、`to_status`、`actor`、`operator_id`、`remark`、`created_at` |
 
 - `payment_status`：`NULL`（B 订单）/ `PENDING_PAYMENT` / `PAID`。
 - 迁移前的 B 订单无需补数据，`payment_status` 与地址快照保持 `NULL`。
@@ -62,9 +47,9 @@ java -jar target/online-shopping-backend-b-1.0.0.jar
 | `shipment` | 运单 | 唯一键 `order_id` |
 | `shipment_tracking` | 物流轨迹节点 | 按 `shipment_id, sort_no` 排序 |
 | `after_sale` | 商品级售后单 | `(order_id, product_id)` 索引 |
-| `after_sale_image` | 售后问题图片（LONGBLOB） | 依附售后单，随单删除 |
+| `after_sale_image` | 售后问题图片（MEDIUMBLOB） | 按外键关联售后单 |
 
-完整 DDL 见 `database/c_test_schema.sql`。
+建表顺序为 [base.sql](../database/base.sql) → [integration-c.sql](../database/integration-c.sql)。
 
 ### 2.3 枚举
 
@@ -113,6 +98,7 @@ java -jar target/online-shopping-backend-b-1.0.0.jar
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | PUT | `/orders/{orderId}/status` | 推进订单状态；C 单发货需带承运商与运单号 |
+| PUT | `/orders/{orderId}/sign` | 商家模拟签收，无请求体。重复登记不会新增节点，履约状态仍为 SHIPPED |
 | GET | `/after-sales` | 售后申请列表（可按状态筛选） |
 | GET | `/after-sales/{id}` | 售后详情 |
 | PUT | `/after-sales/{id}/status` | 登记协商中 / 结案结果 |
@@ -394,7 +380,7 @@ java -jar target/online-shopping-backend-b-1.0.0.jar
 }
 ```
 
-说明：轨迹为发货时生成的一条完整模拟时间线，签收节点与订单 `COMPLETED` 状态分别展示，互不牵连。
+发货时生成揽收和运输节点。商家调用 `PUT /api/admin/orders/{orderId}/sign` 后，`shipment.signed` 变成 true，订单仍为 SHIPPED。此后允许商家将其更新为 COMPLETED。未签收时直接完成配送单返回 409。
 
 错误示例：
 
@@ -556,7 +542,7 @@ java -jar target/online-shopping-backend-b-1.0.0.jar
 
 规则：
 
-- 状态流转：`SUBMITTED → NEGOTIATING → CLOSED`，允许从 `SUBMITTED` 直接结案；重复结案返回 409。
+- 状态流转：`SUBMITTED → NEGOTIATING → CLOSED`，跳过协商或重复结案返回 409，无退换退款结案必须填写原因。
 - `REFUND` / `RETURN_AND_REFUND` 必须填写大于 0 的 `refundAmount`；`RETURN` / `CLOSE_ONLY` 不涉及退款。
 - 退款上限 = 该明细实付（`price × quantity`）− 该明细已退金额；超出返回 409。
 - 退款写入 `refund_record`，`refunded_amount` 累加到订单明细；原订单仍为 `COMPLETED`。
@@ -606,7 +592,7 @@ C 配送单（order.status）：
   PREPARED（备货完成）
      │ 商家开始发货（必须提交承运商 + 运单号）
      ▼
-  SHIPPED（开始发货）──▶ COMPLETED（交易完成）
+  SHIPPED（开始发货）──模拟签收后再完成──▶ COMPLETED（交易完成）
 
   买家：PLACED / CONFIRMED / PREPARED ──取消──▶ CANCELLED
   商家：PLACED / CONFIRMED / PREPARED / SHIPPED ──取消──▶ CANCELLED
@@ -639,14 +625,12 @@ PLACED ──▶ CONFIRMED ──▶ PREPARED ──▶ SHIPPED ──▶ COMPLE
 
 ---
 
-## 7. 交接与待确认事项
+## 7. 前端联调约定
 
-| 对象 | 事项 |
-| --- | --- |
-| 朱（数据库） | 确认 `customer_order` / `customer_order_item` / `order_status_log` 与 `database/c_test_schema.sql` 的列名一致；确认 `payment_record(order_id)`、`payment_attempt(order_id, request_id)`、`refund_record(biz_key)` 唯一约束已建；确认 `order_item` 唯一键 `(order_id, product_id)` |
-| 陆（需求） | 核对售后结果枚举与退款上限规则；确认 `CLOSE_ONLY` 的文案与备注要求 |
-| 孙（前端） | 按 `paymentStatus` + `status` 双状态渲染；按 `allowedActions` 渲染按钮；支付失败用新 `requestId` 重试；售后图片用带 token 的 `fetch` 转 Blob 展示 |
-| 接口定版 | 本文档为 C 轮拟定契约，字段如需调整由孙组织定版，杨同步代码 |
+- 页面按 `paymentStatus` 与 `status` 分开显示支付和履约状态，`paymentChannel` 保留成功支付渠道。取消时通过 `refundSummary` 单独展示整单模拟退款。
+- 商家在签收前收到 `SIGN`，签收后收到 `COMPLETED`。买家发货后可用 `TRACK`，交易完成后可用 `AFTER_SALE`。
+- 售后申请使用 multipart 表单。当前页面限制三张、每张 700 KB，服务端限制五张、每张 5 MB。查看原图时使用当前角色的 Bearer token。
+- 集成结果见 [Docker 联调验收记录](Docker-联调验收记录.md)。
 
 **演示边界**
 
