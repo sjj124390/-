@@ -211,9 +211,21 @@ public class OrderService {
     }
 
     /**
-     * 商家推进订单状态。C 配送订单必须已支付才能从 PLACED 进入 CONFIRMED；
-     * 进入 SHIPPED 时 C 订单必须同时提交承运商与运单号，且与状态变更在同一事务。
+     * 商家登记模拟签收，保持订单为 SHIPPED。重复登记只产生一个签收节点。
      */
+    @Transactional
+    public Views.OrderView sign(long orderId) {
+        var order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> BusinessException.notFound("订单不存在"));
+        if (!STATUS_SHIPPED.equals(order.status()) || order.paymentStatus() == null) {
+            throw BusinessException.conflict("仅已发货的配送订单可以模拟签收");
+        }
+        if (!shipmentRepository.findByOrderId(orderId).orElseThrow().signed()) {
+            shipmentService.sign(orderId);
+        }
+        return get(orderId, AuthUser.ROLE_SELLER, null);
+    }
+
     @Transactional
     public Views.OrderView changeStatus(long orderId, String targetStatus,
                                         String carrierCode, String trackingNo) {
@@ -235,7 +247,10 @@ public class OrderService {
             shipmentService.ship(orderId, carrierCode, trackingNo);
         }
 
-        if (deliveryOrder && STATUS_COMPLETED.equals(targetStatus)) shipmentService.sign(orderId);
+        if (deliveryOrder && STATUS_COMPLETED.equals(targetStatus)
+                && !shipmentRepository.findByOrderId(orderId).orElseThrow().signed()) {
+            throw BusinessException.conflict("请先登记模拟签收，再完成交易");
+        }
         orderRepository.updateStatus(orderId, targetStatus);
         if (STATUS_SHIPPED.equals(targetStatus) && deliveryOrder) {
             orderRepository.markShipped(orderId, LocalDateTime.now());
@@ -354,7 +369,7 @@ public class OrderService {
                 ? null
                 : new Views.ShipmentView(
                 shipment.carrierCode(), shipment.carrierName(), shipment.trackingNo(),
-                shipment.shippedAt(), shipment.updatedAt());
+                shipment.shippedAt(), shipment.updatedAt(), shipment.signed());
 
         Views.RefundSummaryView refundView = refund == null
                 ? null
@@ -371,6 +386,7 @@ public class OrderService {
                 row.tradePlace(),
                 row.status(),
                 row.paymentStatus(),
+                row.paymentChannel(),
                 row.totalAmount(),
                 deliveryAddress,
                 shipmentView,
@@ -378,14 +394,14 @@ public class OrderService {
                 row.paidAt(),
                 row.createdAt(),
                 itemViews,
-                allowedActions(row.status(), row.paymentStatus(), role),
+                allowedActions(row.status(), row.paymentStatus(), role, shipment),
                 row.cancelledBy());
     }
 
     /**
      * 根据当前身份、订单状态与支付状态，返回前端可直接渲染的可执行动作。
      */
-    private List<String> allowedActions(String status, String paymentStatus, String role) {
+    private List<String> allowedActions(String status, String paymentStatus, String role, ShipmentRepository.ShipmentRow shipment) {
         List<String> actions = new ArrayList<>();
         if (AuthUser.ROLE_CUSTOMER.equals(role) && PaymentService.PAYMENT_PAID.equals(paymentStatus)) {
             if (STATUS_SHIPPED.equals(status) || STATUS_COMPLETED.equals(status)) actions.add("TRACK");
@@ -399,7 +415,9 @@ public class OrderService {
             boolean blocked = STATUS_CONFIRMED.equals(next)
                     && paymentStatus != null
                     && !PaymentService.PAYMENT_PAID.equals(paymentStatus);
-            if (next != null && !blocked) {
+            if (STATUS_COMPLETED.equals(next) && shipment != null && !shipment.signed()) {
+                actions.add("SIGN");
+            } else if (next != null && !blocked) {
                 actions.add(next);
             }
             if (SELLER_CANCELLABLE.contains(status)) {

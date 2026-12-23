@@ -16,7 +16,7 @@ import javax.validation.Valid;
 import java.util.List;
 
 /**
- * 商家订单管理：查看全部订单、推进状态、取消订单。
+ * 商家订单管理：查看全部订单、登记模拟签收、推进状态、取消订单。
  */
 @RestController
 @RequestMapping("/api/admin/orders")
@@ -38,6 +38,11 @@ public class AdminOrderController {
                                                 @Valid @RequestBody Requests.StatusChange request) {
         return Result.ok(orderService.changeStatus(
                 id, request.status(), request.carrierCode(), request.trackingNo()));
+    }
+
+    @PutMapping("/{id}/sign")
+    public Result<Views.OrderView> sign(@PathVariable long id) {
+        return Result.ok(orderService.sign(id));
     }
 
     @PostMapping("/{id}/cancel")

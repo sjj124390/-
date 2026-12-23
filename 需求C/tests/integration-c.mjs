@@ -33,6 +33,10 @@ await Promise.all([two,one].map(row => buyer("/addresses/"+row.id+"/default","PU
 assert.equal((await buyer("/addresses")).filter(x=>x.isDefault).length,1);
 await buyer("/addresses/"+two.id+"/default","PUT");
 await other("/addresses/"+two.id,"DELETE",null,404);
+const foreign=await other("/addresses","POST",addr);
+await buyer("/cart/items","POST",{productId:1,quantity:1});
+await buyer("/orders","POST",{productIds:[1],deliveryAddressId:foreign.id},404);
+await buyer("/cart/items/1","DELETE");
 pass({}, "地址唯一、并发切换默认、他人地址隔离");
 const add = productId => buyer("/cart/items","POST",{productId,quantity:1});
 const order = async (ids,address=two) => {
@@ -59,6 +63,7 @@ await buyer("/addresses/"+one.id,"PUT",{...addr,detailAddress:"新地址"});
 await buyer("/addresses/"+one.id,"DELETE");
 assert.ok((await buyer(route(main))).deliveryAddress.detailAddress.includes("东门一号"));
 await next(main,"CONFIRMED",{},409);
+await next(main,"SHIPPED",{carrierCode:"SF",trackingNo:"test"},409);
 await apply(main,1,409);
 await other(route(main),"GET",null,404);
 pass(main,"多商品、非默认地址快照、金额重算、支付前确认与提前售后拦截");
@@ -74,6 +79,8 @@ async function ship(o,carrierCode) {
   await next(o,"SHIPPED",{},409);
   await next(o,"PREPARED");
   await next(o,"SHIPPED",{carrierCode},400);
+  await next(o,"SHIPPED",{trackingNo:"no-carrier"},400);
+  assert.equal((await buyer(route(o))).shipment,null);
   const trackingNo=carrierCode+o.id;
   await next(o,"SHIPPED",{carrierCode,trackingNo});
   await cancel(o,409);
@@ -82,6 +89,13 @@ async function ship(o,carrierCode) {
   assert.equal(track.trackingNo,trackingNo);
   assert.deepEqual(track.nodes.map(n=>n.code),["PICKED_UP","IN_TRANSIT"]);
   await other(path,"GET",null,404);
+  await next(o,"COMPLETED",{},409);
+  for (let i=0; i<2; i++) {
+    const signed=await admin(route(o)+"/sign","PUT");
+    assert.equal(signed.shipment.signed,true);
+    assert.equal(signed.status,"SHIPPED");
+  }
+  assert.deepEqual((await buyer(path)).nodes.map(n=>n.code),["PICKED_UP","IN_TRANSIT","SIGNED"]);
   await next(o,"COMPLETED");
   assert.equal((await buyer(path)).nodes.at(-1).code,"SIGNED");
   await admin(route(o)+"/cancel","POST",null,409);
@@ -92,6 +106,9 @@ const sale = await apply(main,1);
 assert.equal(sale.images.length,2);
 await apply(main,1,409);
 const salePath=x=>"/after-sales/"+x.id;
+await other(salePath(sale),"GET",null,404);
+assert.equal((await other("/after-sales")).length,0);
+assert.equal((await fetch(origin+sale.images[0].url)).status,401);
 const detail=await admin(salePath(sale));
 for (const [token,url,code] of [[s,detail.images[0].url,200],[a,sale.images[1].url,200],[b,sale.images[1].url,404]]) {
   const res=await fetch(origin+url,{headers:{Authorization:"Bearer "+token}});
@@ -133,6 +150,7 @@ for(const channel of ["BANK_CARD","CREDIT_CARD",null]){
   assert.equal(await stock(4),before);
   const record=await buyer(route(o));
   assert.equal(record.status,"CANCELLED");
+  assert.equal(record.paymentChannel,channel);
   assert.equal(record.refundSummary?.amount,channel?42:undefined);
   pass(o,channel?channel+" 支付后取消、单次退款与回补":"取消后迟到支付被拒");
 }

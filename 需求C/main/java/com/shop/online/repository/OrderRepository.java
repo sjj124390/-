@@ -24,10 +24,10 @@ public class OrderRepository {
 
     private static final String BASE_SELECT =
             "SELECT o.id, o.order_no, o.customer_id, o.buyer_name, o.buyer_phone, " +
-                    "o.status, o.payment_status, o.total_amount, o.trade_location AS trade_place, o.address_id, " +
+                    "o.status, o.payment_status, payment.channel AS payment_channel, o.total_amount, o.trade_location AS trade_place, o.address_id, " +
                     "o.receiver_name, o.receiver_phone, o.delivery_address, o.paid_at, o.shipped_at, " +
                     "o.cancel_actor AS cancelled_by, o.created_at " +
-                    "FROM customer_order o ";
+                    "FROM customer_order o LEFT JOIN payment_record payment ON payment.order_id = o.id ";
 
     private final JdbcTemplate jdbc;
 
@@ -42,6 +42,7 @@ public class OrderRepository {
                            String buyerPhone,
                            String status,
                            String paymentStatus,
+                           String paymentChannel,
                            BigDecimal totalAmount,
                            String tradePlace,
                            Long addressId,
@@ -82,6 +83,7 @@ public class OrderRepository {
                 rs.getString("buyer_phone"),
                 rs.getString("status"),
                 rs.getString("payment_status"),
+                rs.getString("payment_channel"),
                 rs.getBigDecimal("total_amount"),
                 rs.getString("trade_place"),
                 address,

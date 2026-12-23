@@ -226,6 +226,7 @@ function orderDetails(order) {
   const isBuyer = role === "buyer";
   const controls = [];
   if (options.has("PAY")) controls.push(action("前往支付", "pay", { id: order.id }));
+  if (options.has("SIGN")) controls.push(action("模拟签收", "sign", { id: order.id }));
   if (options.has("TRACK")) controls.push(action("查看物流", "track", { id: order.id, style: "secondary" }));
   for (const step of flow) {
     if (options.has(step)) controls.push(action(actionLabels[step], "advance", { id: order.id, value: step, test: `step-${step}` }));
@@ -243,18 +244,19 @@ function orderDetails(order) {
       ? '<p class="hint">等待买家支付，支付成功后可确认订单。</p>' : ""}
     <div class="summary-grid">
       <div class="summary"><span class="muted">订单合计</span><strong class="price">${money(order.totalAmount)}</strong></div>
-      <div class="summary"><span class="muted">支付记录</span><strong>${order.paymentStatus ? statusLabels[order.paymentStatus] + (order.paidAt ? " · " + showDate(order.paidAt) : "") : escapeHtml(order.tradePlace)}</strong></div>
+      <div class="summary"><span class="muted"> ${order.paymentStatus ? "支付记录" : "交易地点"}</span><strong>${order.paymentStatus ? statusLabels[order.paymentStatus] + (order.paymentChannel ? " · " + escapeHtml(channels[order.paymentChannel]) : "") + (order.paidAt ? " · " + showDate(order.paidAt) : "") : escapeHtml(order.tradePlace)}</strong></div>
       ${order.deliveryAddress ? `<div class="summary"><span class="muted">下单时的收货地址</span><strong>${escapeHtml(order.deliveryAddress.receiverName)} · ${escapeHtml(order.deliveryAddress.receiverPhone)}</strong><span>${addressLine(order.deliveryAddress)}</span></div>` : ""}
-      ${shipment ? `<div class="summary"><span class="muted">配送单</span><strong>${escapeHtml(shipment.carrierName ?? carriers[shipment.carrierCode])} · ${escapeHtml(shipment.trackingNo)}</strong></div>` : ""}
+      ${shipment ? `<div class="summary"><span class="muted">配送单</span><strong>${escapeHtml(shipment.carrierName ?? carriers[shipment.carrierCode])} · ${escapeHtml(shipment.trackingNo)}</strong><span>${shipment.signed ? "已签收" : "运输中"} · ${showDate(shipment.updatedAt)}</span></div>` : ""}
       ${order.refundSummary ? `<div class="summary"><span class="muted">整单模拟退款</span><strong>${money(order.refundSummary.amount)}</strong></div>` : ""}
     </div>
     ${controls.length ? `<div class="actions">${controls.join("")}</div>` : ""}
     <h3>商品明细</h3>
     ${order.items.map(item => {
       const opening = state.afterSales.find(entry => entry.orderId === order.id && entry.productId === item.productId && entry.status !== "CLOSED");
+      const closed = state.afterSales.find(entry => entry.orderId === order.id && entry.productId === item.productId && entry.status === "CLOSED");
       const canApply = isBuyer && options.has("AFTER_SALE") && !opening;
       return `<div class="item-line row between">
-        <div><strong>${escapeHtml(item.name)}</strong><p class="muted">${money(item.price)} × ${item.quantity}</p></div>
+        <div><strong>${escapeHtml(item.name)}</strong><p class="muted">${money(item.price)} × ${item.quantity}</p>${closed ? `<small>最近售后 · ${escapeHtml(results[closed.resultType])} · 已结案</small>` : ""}</div>
         ${canApply ? action("申请售后", "apply-case", { id: order.id, value: item.productId, style: "secondary", test: `apply-${item.productId}` }) : opening ? chip(opening.status) : ""}
       </div>`;
     }).join("")}
@@ -353,7 +355,7 @@ function trackDialog(shipment) {
   openDialog("物流轨迹", `<div class="dialog-body">
     <div class="row between wrap"><div><h3>${escapeHtml(shipment.carrierName ?? carriers[shipment.carrierCode])}</h3>
       <p class="muted">运单 ${escapeHtml(shipment.trackingNo)}</p></div><span class="chip">模拟物流</span></div>
-    <ol class="track">${shipment.nodes.map(event =>
+    <p class="muted">最后更新 ${showDate(shipment.updatedAt)}</p><ol class="track">${shipment.nodes.map(event =>
       `<li><strong>${escapeHtml(event.description)}</strong><p>${escapeHtml(shipment.carrierName)}</p><small>${showDate(event.occurredAt)}</small></li>`
     ).join("")}</ol></div>`);
 }
@@ -509,6 +511,11 @@ document.addEventListener("click", event => {
           await refresh();
           flash(`订单已更新：${statusLabels[value]}`);
         }
+        break;
+      case "sign":
+        await call(role, `/orders/${id}/sign`, "PUT");
+        await refresh();
+        flash("已模拟签收，交易仍待完成");
         break;
       case "track": trackDialog(await call(role, `/orders/${id}/tracking`)); break;
       case "apply-case": applyDialog(id, Number(value)); break;

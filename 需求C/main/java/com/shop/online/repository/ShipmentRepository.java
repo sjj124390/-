@@ -33,14 +33,15 @@ public class ShipmentRepository {
                               String carrierName,
                               String trackingNo,
                               LocalDateTime shippedAt,
-                              LocalDateTime updatedAt) {
+                              LocalDateTime updatedAt, boolean signed) {
     }
 
     public record TrackingRow(String nodeCode, String nodeDesc, LocalDateTime occurredAt) {
     }
 
     private static final String BASE_SELECT =
-            "SELECT id, order_id, carrier_code, carrier_name, tracking_no, shipped_at, updated_at FROM shipment ";
+            "SELECT id, order_id, carrier_code, carrier_name, tracking_no, shipped_at, updated_at, " +
+            "EXISTS(SELECT 1 FROM shipment_tracking t WHERE t.shipment_id = shipment.id AND t.node_code = 'SIGNED') AS is_signed FROM shipment ";
 
     private static final org.springframework.jdbc.core.RowMapper<ShipmentRow> ROW_MAPPER = (rs, i) ->
             new ShipmentRow(
@@ -50,7 +51,7 @@ public class ShipmentRepository {
                     rs.getString("carrier_name"),
                     rs.getString("tracking_no"),
                     rs.getTimestamp("shipped_at").toLocalDateTime(),
-                    rs.getTimestamp("updated_at").toLocalDateTime());
+                    rs.getTimestamp("updated_at").toLocalDateTime(), rs.getBoolean("is_signed"));
 
     public Optional<ShipmentRow> findByOrderId(long orderId) {
         List<ShipmentRow> list = jdbc.query(BASE_SELECT + "WHERE order_id = ?", ROW_MAPPER, orderId);
@@ -72,7 +73,7 @@ public class ShipmentRepository {
                     rs.getString("carrier_name"),
                     rs.getString("tracking_no"),
                     rs.getTimestamp("shipped_at").toLocalDateTime(),
-                    rs.getTimestamp("updated_at").toLocalDateTime()));
+                    rs.getTimestamp("updated_at").toLocalDateTime(), rs.getBoolean("is_signed")));
         }, orderIds.toArray());
         return result;
     }

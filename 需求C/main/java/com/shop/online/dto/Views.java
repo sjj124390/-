@@ -63,7 +63,7 @@ public final class Views {
             String carrierName,
             String trackingNo,
             LocalDateTime shippedAt,
-            LocalDateTime updatedAt) {
+            LocalDateTime updatedAt, boolean signed) {
     }
 
     /**
@@ -86,6 +86,7 @@ public final class Views {
             String tradePlace,
             String status,
             String paymentStatus,
+            String paymentChannel,
             BigDecimal totalAmount,
             DeliveryAddressSnapshot deliveryAddress,
             ShipmentView shipment,
