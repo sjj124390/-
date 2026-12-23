@@ -1,0 +1,124 @@
+name: Requirement C Docker acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - '需求C/main/**'
+      - '需求C/pom.xml'
+      - '需求C/frontend/**'
+      - '需求C/database/*.sql'
+      - '需求C/docker/**'
+      - '需求C/compose.yaml'
+      - '需求C/tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: requirement-c-release
+  cancel-in-progress: false
+env:
+  REGISTRY: ghcr.io/sjj124390/online-shopping
+  COMPOSE_PROJECT_NAME: reqc-${{ github.run_id }}
+  COMPOSE_FILE: compose.yaml
+defaults:
+  run:
+    working-directory: 需求C
+    shell: bash
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      C_TAG: requirement-c-${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build native images
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f docker/build.yaml build --pull
+      - name: Start isolated stack and test through Nginx
+        run: |
+          docker compose up --no-build --pull never -d --wait --wait-timeout 240
+          bash tests/verify.sh
+      - name: Browser checkout, logistics and after-sales
+        if: matrix.arch == 'amd64'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/browser.cjs
+      - name: Publish tested architecture
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker compose push
+          docker logout ghcr.io
+      - if: failure()
+        run: docker compose logs --tail 80
+      - if: always()
+        run: docker compose down -v
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish fixed and rolling multi-platform tags
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in frontend backend database; do
+            tag="$REGISTRY/$service:requirement-c"
+            docker buildx imagetools create -t "$tag-$GITHUB_SHA" -t "$tag" "$tag-$GITHUB_SHA-amd64" "$tag-$GITHUB_SHA-arm64"
+          done
+          docker logout ghcr.io
+  deploy:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pull anonymously, compare tags and start without building
+        run: |
+          docker compose pull
+          C_TAG="requirement-c-$GITHUB_SHA" docker compose pull
+          for service in frontend backend database; do
+            tag="$REGISTRY/$service:requirement-c"
+            test "$(docker inspect --format '{{.Id}}' "$tag")" = "$(docker inspect --format '{{.Id}}' "$tag-$GITHUB_SHA")"
+            docker image inspect --format '{{.Architecture}} {{index .RepoDigests 0}}' "$tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          docker compose up --no-build --pull never -d --wait --wait-timeout 240
+          bash tests/verify.sh
+      - name: Recreate containers with the same volume
+        run: |
+          count() { docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" -N "$MYSQL_DATABASE" -e "SELECT COUNT(*) FROM customer_order"'; }
+          n=$(count)
+          test "$n" -gt 0
+          docker compose down
+          docker compose up --no-build --pull never -d --wait --wait-timeout 240
+          test "$(count)" = "$n"
+          curl -fsS http://127.0.0.1:8080/api/products | grep -q '"code":200'
+          echo "PASS retained $n orders after recreation" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: docker compose logs --tail 80
+      - if: always()
+        run: docker compose down -v
