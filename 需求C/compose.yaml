@@ -1,0 +1,53 @@
+name: shop-requirement-c
+services:
+  db:
+    image: ghcr.io/sjj124390/online-shopping/database:${C_TAG:-requirement-c}
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: shop_req_c
+      MYSQL_USER: shop
+      MYSQL_PASSWORD: ${C_DB_PASSWORD:-classroom-c-local}
+      MYSQL_ROOT_PASSWORD: ${C_ROOT_PASSWORD:-local-only-c-db-root}
+      TZ: Asia/Shanghai
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - cdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h127.0.0.1 -u$$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT id FROM refund_record LIMIT 0'"]
+      interval: 4s
+      timeout: 5s
+      retries: 40
+  app:
+    image: ghcr.io/sjj124390/online-shopping/backend:${C_TAG:-requirement-c}
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_NAME: shop_req_c
+      DB_USER: shop
+      DB_PASSWORD: ${C_DB_PASSWORD:-classroom-c-local}
+      JWT_SECRET: ${C_JWT_SECRET:-requirement-c-group10-local-classroom-jwt-secret}
+      SERVER_ADDRESS: 0.0.0.0
+      TZ: Asia/Shanghai
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/products | grep -q 'records'"]
+      interval: 4s
+      timeout: 5s
+      retries: 24
+  frontend:
+    image: ghcr.io/sjj124390/online-shopping/frontend:${C_TAG:-requirement-c}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${C_PORT:-8080}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/products | grep -q 'records'"]
+      interval: 4s
+      timeout: 5s
+      retries: 20
+volumes:
+  cdata:

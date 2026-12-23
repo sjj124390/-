@@ -132,7 +132,11 @@ public class AfterSaleService {
         if (STATUS_CLOSED.equals(row.status())) {
             throw BusinessException.conflict("售后单已结案");
         }
+        if (!STATUS_NEGOTIATING.equals(row.status())) throw BusinessException.conflict("请先登记协商");
         String resultType = normalizeResultType(request.resultType());
+        if ("CLOSE_ONLY".equals(resultType) && (request.merchantRemark() == null || request.merchantRemark().isBlank())) {
+            throw BusinessException.badRequest("无退换退款结案必须注明原因");
+        }
         BigDecimal refundAmount = normalizeRefundAmount(resultType, request.refundAmount());
 
         if (refundAmount.signum() > 0) {

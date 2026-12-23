@@ -44,6 +44,7 @@ public class CartService {
      */
     @Transactional
     public void add(long customerId, Requests.CartAdd request) {
+        cartRepository.lockCustomer(customerId);
         ProductRepository.ProductRow product = requireOnSaleProduct(request.productId());
         CartRepository.CartRow existing = cartRepository.find(customerId, request.productId()).orElse(null);
         int current = existing == null ? 0 : existing.quantity();
@@ -61,7 +62,9 @@ public class CartService {
     /**
      * 更新为指定数量（覆盖原数量）。
      */
+    @Transactional
     public void updateQuantity(long customerId, long productId, int quantity) {
+        cartRepository.lockCustomer(customerId);
         ProductRepository.ProductRow product = requireOnSaleProduct(productId);
         if (quantity > product.stock()) {
             throw BusinessException.badRequest("商品库存不足，请调整数量");
@@ -80,13 +83,14 @@ public class CartService {
      */
     @Transactional
     public void moveToFavorites(long customerId, List<Long> productIds) {
+        cartRepository.lockCustomer(customerId);
         List<Long> ids = productIds == null ? List.of()
                 : productIds.stream().filter(Objects::nonNull).distinct().toList();
         if (ids.isEmpty()) {
             throw BusinessException.badRequest("请选择要收藏的商品");
         }
         List<CartRepository.CartRow> rows = cartRepository.listByIds(customerId, ids);
-        if (rows.isEmpty()) {
+        if (rows.size() != ids.size()) {
             throw BusinessException.badRequest("所选商品不在购物车中");
         }
         List<Long> validIds = rows.stream().map(CartRepository.CartRow::productId).toList();

@@ -62,13 +62,14 @@ public class ShipmentService {
 
         LocalDateTime now = LocalDateTime.now().withNano(0);
         long shipmentId = shipmentRepository.insert(orderId, code, carrierName, no, now);
-        // 课程演示用模拟轨迹：发货即生成一条完整时间线，全部节点立即可见
-        LocalDateTime base = now.minusMinutes(3);
         shipmentRepository.insertTrackings(shipmentId, List.of(
-                new ShipmentRepository.TrackingRow("PICKED_UP", "快件已揽收", base),
-                new ShipmentRepository.TrackingRow("IN_TRANSIT", "快件运输中", base.plusMinutes(1)),
-                new ShipmentRepository.TrackingRow("OUT_FOR_DELIVERY", "快件派送中", base.plusMinutes(2)),
-                new ShipmentRepository.TrackingRow("SIGNED", "快件已签收", base.plusMinutes(3))));
+                new ShipmentRepository.TrackingRow("PICKED_UP", "快件已揽收", now),
+                new ShipmentRepository.TrackingRow("IN_TRANSIT", "快件运输中", now)));
+    }
+
+    public void sign(long orderId) {
+        var shipment = shipmentRepository.findByOrderId(orderId).orElseThrow();
+        shipmentRepository.sign(shipment.id(), LocalDateTime.now().withNano(0));
     }
 
     public Views.TrackingView tracking(long customerId, long orderId) {

@@ -39,7 +39,7 @@ public class CartRepository {
             rs.getString("image_url"));
 
     public List<CartRow> list(long customerId) {
-        return jdbc.query(BASE_SELECT + "WHERE ci.customer_id = ? ORDER BY ci.updated_at DESC, ci.id DESC",
+        return jdbc.query(BASE_SELECT + "WHERE ci.customer_id = ? ORDER BY ci.updated_at DESC, ci.product_id DESC",
                 ROW_MAPPER, customerId);
     }
 
@@ -62,6 +62,10 @@ public class CartRepository {
             args[i + 1] = productIds.get(i);
         }
         return jdbc.query(sql, ROW_MAPPER, args);
+    }
+
+    public void lockCustomer(long id) {
+        jdbc.queryForObject("SELECT id FROM customer WHERE id = ? FOR UPDATE", Long.class, id);
     }
 
     public void insert(long customerId, long productId, int quantity) {

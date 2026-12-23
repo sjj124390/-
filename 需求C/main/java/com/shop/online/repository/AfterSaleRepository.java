@@ -58,7 +58,7 @@ public class AfterSaleRepository {
 
     private static final String BASE_SELECT =
             "SELECT a.id, a.after_sale_no, a.order_id, o.order_no, a.product_id, i.product_name, " +
-                    "a.customer_id, i.price AS item_price, i.quantity AS item_quantity, " +
+                    "a.customer_id, i.unit_price AS item_price, i.quantity AS item_quantity, " +
                     "i.refunded_amount AS item_refunded_amount, a.title, a.description, a.status, " +
                     "a.result_type, a.refund_amount, a.merchant_remark, a.created_at, a.updated_at, a.closed_at " +
                     "FROM after_sale a " +

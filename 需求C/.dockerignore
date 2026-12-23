@@ -1,0 +1,11 @@
+**
+!pom.xml
+!main/
+!main/**
+!frontend/
+!frontend/**
+!database/
+!database/base.sql
+!database/integration-c.sql
+!docker/
+!docker/**

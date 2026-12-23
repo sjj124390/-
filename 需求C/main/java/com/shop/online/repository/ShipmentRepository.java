@@ -108,6 +108,11 @@ public class ShipmentRepository {
                 "VALUES (?, ?, ?, ?, ?)", batch);
     }
 
+    public void sign(long shipmentId, LocalDateTime now) {
+        jdbc.update("INSERT INTO shipment_tracking (shipment_id,node_code,node_desc,occurred_at,sort_no) VALUES (?, 'SIGNED', '快件已签收', ?, 3)", shipmentId, now);
+        jdbc.update("UPDATE shipment SET updated_at=? WHERE id=?", now, shipmentId);
+    }
+
     public List<TrackingRow> findTrackings(long shipmentId) {
         return jdbc.query(
                 "SELECT node_code, node_desc, occurred_at FROM shipment_tracking " +

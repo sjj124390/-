@@ -52,13 +52,13 @@ public class SellerRepository {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement(
-                    "INSERT INTO seller (username, password_hash) VALUES (?, ?)",
+                    "INSERT INTO seller (id, username, password_hash) VALUES (1, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, username);
             ps.setString(2, passwordHash);
             return ps;
         }, keyHolder);
-        return Objects.requireNonNull(keyHolder.getKey()).longValue();
+        return 1L;
     }
 
     public void updatePassword(long id, String passwordHash) {

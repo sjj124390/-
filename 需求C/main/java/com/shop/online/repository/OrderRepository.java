@@ -23,11 +23,11 @@ import java.util.Optional;
 public class OrderRepository {
 
     private static final String BASE_SELECT =
-            "SELECT o.id, o.order_no, o.customer_id, c.username AS buyer_name, c.phone AS buyer_phone, " +
-                    "o.status, o.payment_status, o.total_amount, o.trade_place, o.address_id, " +
+            "SELECT o.id, o.order_no, o.customer_id, o.buyer_name, o.buyer_phone, " +
+                    "o.status, o.payment_status, o.total_amount, o.trade_location AS trade_place, o.address_id, " +
                     "o.receiver_name, o.receiver_phone, o.delivery_address, o.paid_at, o.shipped_at, " +
-                    "o.cancelled_by, o.created_at " +
-                    "FROM customer_order o JOIN customer c ON c.id = o.customer_id ";
+                    "o.cancel_actor AS cancelled_by, o.created_at " +
+                    "FROM customer_order o ";
 
     private final JdbcTemplate jdbc;
 
@@ -116,8 +116,8 @@ public class OrderRepository {
         if (orderIds == null || orderIds.isEmpty()) {
             return Collections.emptyList();
         }
-        String sql = "SELECT order_id, product_id, product_name, price, quantity, image_url, refunded_amount " +
-                "FROM customer_order_item WHERE order_id IN (" + placeholders(orderIds.size()) + ") ORDER BY id";
+        String sql = "SELECT order_id, product_id, product_name, unit_price AS price, quantity, image_url, refunded_amount " +
+                "FROM customer_order_item WHERE order_id IN (" + placeholders(orderIds.size()) + ") ORDER BY product_id";
         return jdbc.query(sql, (rs, i) -> new OrderItemRow(
                 rs.getLong("order_id"),
                 rs.getLong("product_id"),
@@ -130,7 +130,7 @@ public class OrderRepository {
 
     public Optional<OrderItemRow> findItem(long orderId, long productId) {
         List<OrderItemRow> list = jdbc.query(
-                "SELECT order_id, product_id, product_name, price, quantity, image_url, refunded_amount " +
+                "SELECT order_id, product_id, product_name, unit_price AS price, quantity, image_url, refunded_amount " +
                         "FROM customer_order_item WHERE order_id = ? AND product_id = ?",
                 (rs, i) -> new OrderItemRow(
                         rs.getLong("order_id"),
@@ -148,7 +148,7 @@ public class OrderRepository {
      */
     public Optional<OrderItemRow> lockItem(long orderId, long productId) {
         List<OrderItemRow> list = jdbc.query(
-                "SELECT order_id, product_id, product_name, price, quantity, image_url, refunded_amount " +
+                "SELECT order_id, product_id, product_name, unit_price AS price, quantity, image_url, refunded_amount " +
                         "FROM customer_order_item WHERE order_id = ? AND product_id = ? FOR UPDATE",
                 (rs, i) -> new OrderItemRow(
                         rs.getLong("order_id"),
@@ -173,8 +173,8 @@ public class OrderRepository {
         jdbc.update(connection -> {
             PreparedStatement ps = connection.prepareStatement(
                     "INSERT INTO customer_order (order_no, customer_id, status, payment_status, total_amount, " +
-                            "trade_place, address_id, receiver_name, receiver_phone, delivery_address) " +
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "trade_location, address_id, receiver_name, receiver_phone, delivery_address, buyer_name, buyer_phone) " +
+                            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, username, phone FROM customer WHERE id = ?",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, orderNo);
             ps.setLong(2, customerId);
@@ -190,6 +190,7 @@ public class OrderRepository {
             ps.setString(8, receiverName);
             ps.setString(9, receiverPhone);
             ps.setString(10, deliveryAddress);
+            ps.setLong(11, customerId);
             return ps;
         }, keyHolder);
         return Objects.requireNonNull(keyHolder.getKey()).longValue();
@@ -197,7 +198,7 @@ public class OrderRepository {
 
     public void insertItem(long orderId, long productId, String productName,
                            BigDecimal price, int quantity, String imageUrl) {
-        jdbc.update("INSERT INTO customer_order_item (order_id, product_id, product_name, price, quantity, image_url) " +
+        jdbc.update("INSERT INTO customer_order_item (order_id, product_id, product_name, unit_price, quantity, image_url) " +
                         "VALUES (?, ?, ?, ?, ?, ?)",
                 orderId, productId, productName, price, quantity, imageUrl);
     }
@@ -230,7 +231,7 @@ public class OrderRepository {
     }
 
     public void cancel(long id, String cancelledBy, String reason) {
-        jdbc.update("UPDATE customer_order SET status = 'CANCELLED', cancelled_by = ?, cancel_reason = ? " +
+        jdbc.update("UPDATE customer_order SET status = 'CANCELLED', cancelled_at = NOW(6), cancel_actor = ?, cancel_reason = ? " +
                 "WHERE id = ?", cancelledBy, reason, id);
     }
 
@@ -239,7 +240,7 @@ public class OrderRepository {
      */
     public void logStatus(long orderId, String fromStatus, String toStatus,
                           String operatorRole, Long operatorId, String remark) {
-        jdbc.update("INSERT INTO order_status_log (order_id, from_status, to_status, operator_role, " +
+        jdbc.update("INSERT INTO order_status_log (order_id, from_status, to_status, actor, " +
                         "operator_id, remark) VALUES (?, ?, ?, ?, ?, ?)",
                 orderId, fromStatus, toStatus, operatorRole, operatorId, remark);
     }

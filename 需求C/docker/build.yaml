@@ -1,0 +1,13 @@
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+  app:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+  db:
+    build:
+      context: .
+      dockerfile: docker/database.Dockerfile

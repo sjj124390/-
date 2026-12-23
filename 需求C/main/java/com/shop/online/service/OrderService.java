@@ -105,6 +105,7 @@ public class OrderService {
             throw BusinessException.badRequest("单次最多下单 50 种商品");
         }
 
+        cartRepository.lockCustomer(customerId);
         CustomerRepository.CustomerRow customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> BusinessException.notFound("客户不存在"));
 
@@ -234,6 +235,7 @@ public class OrderService {
             shipmentService.ship(orderId, carrierCode, trackingNo);
         }
 
+        if (deliveryOrder && STATUS_COMPLETED.equals(targetStatus)) shipmentService.sign(orderId);
         orderRepository.updateStatus(orderId, targetStatus);
         if (STATUS_SHIPPED.equals(targetStatus) && deliveryOrder) {
             orderRepository.markShipped(orderId, LocalDateTime.now());
@@ -385,6 +387,10 @@ public class OrderService {
      */
     private List<String> allowedActions(String status, String paymentStatus, String role) {
         List<String> actions = new ArrayList<>();
+        if (AuthUser.ROLE_CUSTOMER.equals(role) && PaymentService.PAYMENT_PAID.equals(paymentStatus)) {
+            if (STATUS_SHIPPED.equals(status) || STATUS_COMPLETED.equals(status)) actions.add("TRACK");
+            if (STATUS_COMPLETED.equals(status)) actions.add("AFTER_SALE");
+        }
         if (STATUS_CANCELLED.equals(status) || STATUS_COMPLETED.equals(status)) {
             return actions;
         }
