@@ -1,0 +1,36 @@
+name: Update fourth acceptance video
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-acceptance-c.yml']
+permissions:
+  contents: write
+jobs:
+  wiki:
+    if: github.repository == 'sjj124390/-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            需求C/汇报材料
+      - uses: actions/checkout@v4
+        with:
+          repository: sjj124390/-.wiki
+          ref: master
+          path: wiki
+      - name: Replace only the fourth acceptance video reference
+        working-directory: wiki
+        run: |
+          set -euo pipefail
+          page="第4次成果验收.md"
+          test "$(git hash-object "$page")" = "00b6b7dcd3667a91e1c4208f0a0dd12386ccfa4f"
+          echo "e68b083f6b511de8ede4dbcb765a1e425c4a4bab3ed24c31eeb4e648ca278198  ../需求C/汇报材料/需求C-联调演示.mp4" | sha256sum -c -
+          cp "../需求C/汇报材料/$page" "$page"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$page"
+          git commit -m '第4次成果验收：替换为 Spring Boot 与 MySQL 联调演示视频'
+          git push origin HEAD:master
