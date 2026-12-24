@@ -138,39 +138,5 @@
 
 6. **公网安全**：Spring Boot 只绑回环地址，公网通过网关白名单中转，管理后台、验证码、数据库端口一律不暴露。
 
-7. **数据库交付**：以 base.sql + integration-c.sql 为基线，`agent.sql` 增量执行：建 `agent_session`、`agent_replay` 表，加 `customer.phone` 唯一约束，删 `customer_order.ck_c_address` 检查约束（允许待支付订单暂缺地址）。
 
----
-
-## 五、过程中遇到的问题与解决方式
-
-**问题一：平台探测问答时不传幂等键，返回 400。**
-
-平台接入页测试连接时，对 `/api/agent/chat` 的探测请求不带 `Idempotency-Key`，后端按"所有 POST 必带 UUID v4"校验直接返回 400，接入测试不通过。
-
-解决：在 `handle()` 里加 `legacyChat` 判断——仅对 `/api/agent/chat` 且未传幂等键的请求，按请求体 SHA-256 前 48 位生成内部去重键 `chat-{hash}`。既满足平台探测，又不影响其他写接口的幂等要求（下单等仍强制 UUID v4）。
-
-**问题二：购物车 ID 过长被平台截断，GET 返回 404。**
-
-购物车 ID 最初用完整 UUID（36 字符），平台回传时只保留了前 8 位，导致 `GET /carts/{id}` 找不到会话。
-
-解决：把购物车 ID 改成 `cart_` + UUID 前 8 位十六进制（共 13 字符），结算会话仍用完整 `cs_` + UUID。本地用短 ID 验证了创建、读取、取消全流程通过。
-
-**问题三：地址结构不统一，早期订单缺地址。**
-
-平台把收件地址字符串放进了 `buyer.shipping_address`，而早期版本只读取顶层 `shipping_address` 对象，导致下单时地址为空，买家只能事后在 Web 端补填。
-
-解决：在 `quote()` 里兼容两种结构——先读顶层 `shipping_address`，若缺失则回退到 `buyer.shipping_address`；同时支持字符串（直接当详细地址）和对象（取 `recipient`/`phone`/`address` 字段）两种格式。两种格式各用 3 个并发请求在本地复测，分别只生成一单，地址均可查。
-
-**问题四：并发下单可能超卖。**
-
-多个智能体同时下单同一商品时，如果先查库存再扣减，可能出现两个请求都读到库存充足、都扣减成功的超卖情况。
-
-解决：`complete` 时先按商品主键升序 `SELECT ... FOR UPDATE` 加行锁，在锁内校验库存并扣减，整个操作在同一事务内完成。固定加锁顺序避免死锁，行锁保证同一商品的并发下单串行化。`tests/compatibility.py` 用 3 个并发相同请求验证只扣一份库存。
-
-**问题五：待支付订单长期占用库存。**
-
-智能体下单后订单状态为 `PENDING_PAYMENT`，如果买家不回 Web 支付，库存会被一直占用。
-
-解决：新增 `TimeoutJob`，每分钟扫描 `PLACED + PENDING_PAYMENT` 超 24 小时的订单，在事务中锁行确认状态后调用原 `OrderService.cancel()` 回补库存并记录取消原因"超时未付"。
 
